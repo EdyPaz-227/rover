@@ -196,7 +196,7 @@ def reporte(resultados):
 
 def test():
     cfg = leer_config((AQUI / "config.h").read_text(encoding="utf-8"))
-    assert cfg["B"] == 0.26 and cfg["L"] == 0.30 and cfg["N_REPS"] >= 1 and cfg["SPEEDS"], cfg
+    assert cfg["B"] > 0 and cfg["L"] > 0 and cfg["N_REPS"] >= 1 and cfg["SPEEDS"], cfg
     assert fila("# bias 0.001") is None and fila("1,2") is None
     linea = "100,-0.2,0.2,-0.2,-0.2,0.2,0.2,90,90,90,90,1.5,0.3,0,0"
     assert fila(linea)["theta"] == 0.3

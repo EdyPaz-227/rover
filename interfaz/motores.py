@@ -18,9 +18,9 @@ COLORES = ["#1f77b4", "#2ca02c", "#d62728", "#ff7f0e"]
 VENTANA_S = 15   # segundos visibles en las gráficas
 
 
-def v_max():
+def de_config(nombre):
     texto = (AQUI / "config.h").read_text(encoding="utf-8")
-    return float(re.search(r"\bV_MAX\s*=\s*([\d.]+)", texto).group(1))
+    return float(re.search(rf"\b{nombre}\s*=\s*(-?[\d.]+)", texto).group(1))
 
 
 class Motores(QtWidgets.QWidget):
@@ -30,7 +30,8 @@ class Motores(QtWidgets.QWidget):
     def __init__(self, enlace):
         super().__init__()
         self.enlace = enlace
-        self.vmax = v_max()
+        self.vmax = de_config("V_MAX")
+        self.servo_c = de_config("SERVO_CENTRO")
         self.datos = deque(maxlen=VENTANA_S * 25)   # filas M (20 Hz)
         self.teclas = set()
         self.escalon = None      # (l, r) mientras dura un escalón
@@ -124,9 +125,20 @@ class Motores(QtWidgets.QWidget):
         caja = QtWidgets.QGroupBox("Teclado")
         self.tec_on = QtWidgets.QCheckBox("WASD activo (W/S avanza/retrocede, A/D gira)")
         self.tec_v = QtWidgets.QDoubleSpinBox(decimals=2, value=0.2, singleStep=0.05)
+        self.tec_servo = QtWidgets.QDoubleSpinBox(decimals=0, minimum=-90, maximum=90, singleStep=5,
+                                                  value=de_config("SERVO_GIRO"), suffix=" °")
+        self.tec_servo.setToolTip("A/D: servo a centro ± este ángulo; solo giran las delanteras (traseras PWM 0).\n"
+                                  "Si gira al revés, cámbiale el signo. Valor inicial: SERVO_GIRO de config.h.")
+        self.simple = QtWidgets.QCheckBox("Manejo simple: W/S = PWM a las 4, A/D = GIRADOR despacio")
+        self.simple.setToolTip("Comando M (provisional hasta calibrar la fase 2). A/D llevan el GIRADOR a ±'Servo A/D'\n"
+                               "a GIRO_VEL_DEF °/s; al soltar regresa al centro. Sin PID.")
+        self.man_pwm = QtWidgets.QSpinBox(minimum=0, maximum=255, value=255)
         lay = QtWidgets.QFormLayout(caja)
         lay.addRow(self.tec_on)
         lay.addRow("Magnitud", self.tec_v)
+        lay.addRow("Servo A/D", self.tec_servo)
+        lay.addRow(self.simple)
+        lay.addRow("PWM manejo", self.man_pwm)
         return caja
 
     def _caja_pid(self):
@@ -211,23 +223,33 @@ class Motores(QtWidgets.QWidget):
         self._latido()
 
     def mando(self):
-        """(izq, der) según prioridad: teclado > escalón > sliders."""
+        """(izq, der, servo°|None) según prioridad: teclado > escalón > sliders.
+        A/D: giro en su lugar con el servo y solo las delanteras (manda el ángulo); tiene prioridad sobre W/S."""
         if self.teclas:
-            avance = ("W" in self.teclas) - ("S" in self.teclas)
-            giro = ("A" in self.teclas) - ("D" in self.teclas)
             v = self.tec_v.value()
-            return (max(-v, min(v, v * (avance - giro))), max(-v, min(v, v * (avance + giro))))
+            giro = ("A" in self.teclas) - ("D" in self.teclas)
+            if giro:
+                return (-v * giro, v * giro, self.servo_c + giro * self.tec_servo.value())
+            avance = ("W" in self.teclas) - ("S" in self.teclas)
+            return (v * avance, v * avance, None)
         if self.escalon:
-            return self.escalon
-        return tuple(self._valor_slider(s) for s in self.sliders)
+            return (*self.escalon, None)
+        return (*(self._valor_slider(s) for s in self.sliders), None)
 
     def _latido(self):
         """Reenvía el mando cada PERIODO_V (el rover para solo si no recibe nada en 1 s)."""
         if not self.isVisible():
             return
-        l, r = self.mando()
+        if self.simple.isChecked() and (self.teclas or self.enviando == "M"):
+            avance = ("W" in self.teclas) - ("S" in self.teclas)
+            giro = ("A" in self.teclas) - ("D" in self.teclas)   # A = izquierda = δ > 0
+            self.enlace.enviar(f"M {self.man_pwm.value() * avance} {self.tec_servo.value() * giro:.0f}")
+            self.enviando = "M" if self.teclas else False         # al soltar todo: un "M 0 0" (endereza)
+            return
+        l, r, g = self.mando()
         if l or r:
-            self.enlace.enviar(f"P {round(l)} {round(r)}" if self._es_pwm() else f"V {l:.3f} {r:.3f}")
+            cmd = f"P {round(l)} {round(r)}" if self._es_pwm() else f"V {l:.3f} {r:.3f}"
+            self.enlace.enviar(cmd + (f" {g:.0f}" if g is not None else ""))
             self.enviando = True
         elif self.enviando:
             self.enlace.enviar("S")
@@ -297,3 +319,39 @@ class Motores(QtWidgets.QWidget):
             sat = int(a[-1, 13]) >> i & 1
             self.plots_v[i].setTitle(f"{RUEDAS[i]}   v = {a[-1, 3 + i]:+.3f} m/s   PWM {a[-1, 7 + i]:.0f}"
                                      + ("   <b style='color:#c62828'>SATURADA</b>" if sat else ""))
+
+
+if __name__ == "__main__":
+    # Autoprueba sin rover: A/D mandan servo + giro en su lugar; W y soltar no llevan ángulo.
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    class Falso:
+        def __init__(self): self.enviados = []
+        def enviar(self, l): self.enviados.append(l)
+
+    e = Falso()
+    w = Motores(e)
+    w.show()
+    w.tec_v.setValue(0.2)
+    w.tec_servo.setValue(45)
+    w.teclas = {"A"}; w._latido()
+    assert e.enviados[-1] == f"V -0.200 0.200 {w.servo_c + 45:.0f}", e.enviados
+    w.teclas = {"D", "W"}; w._latido()
+    assert e.enviados[-1] == f"V 0.200 -0.200 {w.servo_c - 45:.0f}", e.enviados
+    w.teclas = {"W"}; w._latido()
+    assert e.enviados[-1] == "V 0.200 0.200", e.enviados
+    w.teclas = set(); w._latido()
+    assert e.enviados[-1] == "S", e.enviados
+    w.simple.setChecked(True)
+    w.teclas = {"W", "A"}; w._latido()
+    assert e.enviados[-1] == f"M 255 {w.tec_servo.value():.0f}", e.enviados
+    w.teclas = {"S", "D"}; w._latido()
+    assert e.enviados[-1] == f"M -255 {-w.tec_servo.value():.0f}", e.enviados
+    w.teclas = set(); w._latido()
+    assert e.enviados[-1] == "M 0 0", e.enviados
+    n = len(e.enviados); w._latido()
+    assert len(e.enviados) == n, "parado no debe seguir mandando"
+    w.latido.stop()
+    print("motores: ok")

@@ -3,7 +3,7 @@
 Protocolo (ver rover.ino):
   '#...'            mensaje        -> ("#", "texto")
   15 números        flujo motores  -> ("M", [floats])     (sin prefijo, compatible con calibrar_chi.py)
-  'I,..' 'G,..' 'L,..' 'K,..' 'C,..' -> (letra, [floats])
+  'I,..' 'G,..' 'L,..' 'K,..' 'C,..' 'P,..' -> (letra, [floats])   (P = GPS t_ms,fix,lat,lon,sats,hdop)
 """
 import queue
 import threading
@@ -20,7 +20,7 @@ def parsear(linea):
         return "#", linea
     p = linea.split(",")
     try:
-        if p[0] in ("I", "G", "L", "K", "C"):
+        if p[0] in ("I", "G", "L", "K", "C", "P"):
             return p[0], [float(x) for x in p[1:]]
         if len(p) == len(COLS) and p[0].isdigit():
             return "M", [float(x) for x in p]
@@ -90,6 +90,7 @@ class Enlace:
 if __name__ == "__main__":
     assert parsear("# hola") == ("#", "# hola")
     assert parsear("I,100,0.5,1.2") == ("I", [100.0, 0.5, 1.2])
+    assert parsear("P,1000,1,20.6736000,-103.3440000,7,1.2")[1][2:4] == [20.6736, -103.344]
     m = parsear("1000,0.2,0.2,0.1,0.1,0.1,0.1,100,100,100,100,0.01,0.5,0,0")
     assert m[0] == "M" and len(m[1]) == 15
     assert parsear("1000,0.2") is None and parsear("basura,,") is None and parsear("I,x") is None

@@ -6,7 +6,7 @@
 
 // MAC del rover (la imprime al arrancar). Con la MAC real ESP-NOW confirma la entrega y reintenta.
 // FF:FF:FF:FF:FF:FF = broadcast, por si cambias de placa.
-uint8_t MAC_ROVER[6] = {0xEC, 0x64, 0xC9, 0x85, 0x8F, 0xB0};
+uint8_t MAC_ROVER[6] = {0x68, 0x25, 0xDD, 0x32, 0x08, 0x78};
 
 void alRecibir(const esp_now_recv_info_t *info, const uint8_t *d, int n) {
   Serial.write(d, n);
@@ -25,7 +25,7 @@ void setup() {
   esp_now_register_recv_cb(alRecibir);
   esp_now_peer_info_t p = {};
   memcpy(p.peer_addr, MAC_ROVER, 6);
-  esp_now_add_peer(&p);
+  esp_now_add_peer(&p); 
   Serial.println("# Maestro listo");
 }
 

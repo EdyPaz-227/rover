@@ -17,12 +17,12 @@ ENCABEZADOS = {
     "M": ",".join(COLS),
     "I": "tipo,t_ms,wz,theta",
     "G": "tipo,t_ms,mag_x,mag_y,mag_z,rumbo",
-    "L": "tipo,pares (ang_decimas_grado,dist_cm) repetidos",
+    "L": "tipo,pares (ang_decimas_grado -1800..1800,dist_cm) repetidos",
 }
 
 if "--test" in sys.argv:
     import runpy
-    for m in ("interfaz.enlace", "interfaz.magcal", "interfaz.lidar"):
+    for m in ("interfaz.enlace", "interfaz.magcal", "interfaz.motores", "interfaz.lidar"):
         runpy.run_module(m, run_name="__main__")
     sys.exit()
 
@@ -64,10 +64,14 @@ class Panel(QtWidgets.QMainWindow):
         self.b_grabar.setToolTip("Guarda el flujo de la pestaña actual en datos/panel_<flujo>_YYYYMMDD_HHMMSS.csv")
         self.b_grabar.toggled.connect(self.grabar)
         self.estado = QtWidgets.QLabel("desconectado")
+        self.gps = QtWidgets.QLabel("GPS: —")
+        self.gps.setStyleSheet("font-family:Consolas,monospace;font-weight:bold")
+        self.gps.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)   # para copiar las coordenadas
         barra = QtWidgets.QHBoxLayout()
         for w in (QtWidgets.QLabel("Puerto:"), self.puertos, b_act, self.b_con, b_paro, b_rearmar, self.b_grabar):
             barra.addWidget(w)
         barra.addWidget(self.estado, 1)
+        barra.addWidget(self.gps)
 
         # --- pestañas ---
         self.tabs = QtWidgets.QTabWidget()
@@ -122,9 +126,10 @@ class Panel(QtWidgets.QMainWindow):
             return self.log(f"# no se pudo abrir {puerto}: {e}")
         self.b_con.setText("Desconectar")
         self.estado.setText(f"conectado a {puerto}")
-        self.enlace.enviar("S")
+        # sin "S": si el rover ya va en autónomo (p. ej. con BOOT), conectarse solo para verlo no lo detiene.
+        # K también le pide que reporte si va en autónomo (y el panel marca las casillas).
         self.enlace.enviar("K")
-        self.cambio_pestana()
+        self.enlace.enviar(f"F {self.actual().FLUJO}")
 
     def paro(self):
         for p in self.pestanas:
@@ -138,7 +143,8 @@ class Panel(QtWidgets.QMainWindow):
 
     def cambio_pestana(self, *_):
         self.b_grabar.setChecked(False)
-        self.paro()   # al cambiar de sección, el rover se detiene
+        if not any(getattr(p, "autonomo", False) for p in self.pestanas):
+            self.paro()   # al cambiar de sección, el rover se detiene (salvo en autonomía: así lo ves andar)
         self.enlace.enviar(f"F {self.actual().FLUJO}")
 
     def enviar_manual(self):
@@ -175,7 +181,13 @@ class Panel(QtWidgets.QMainWindow):
                 elif "rearmado" in datos:
                     self.estado.setText("rearmado")
                     self.estado.setStyleSheet("")
+                for p in self.pestanas:
+                    p.recibir(tipo, datos)
                 continue
+            if tipo == "P" and len(datos) == 6:   # t_ms, fix, lat, lon, sats, hdop
+                _, fix, lat, lon, sats, hdop = datos
+                self.gps.setText(f"GPS: {lat:.6f}, {lon:.6f}  ({sats:.0f} sat, HDOP {hdop:.1f})" if fix
+                                 else f"GPS: sin fix ({sats:.0f} sat)")
             if self.archivo and tipo == flujo:
                 self.archivo.write(cruda + "\n")
             for p in self.pestanas:

@@ -5,7 +5,7 @@ cópialas a la carpeta de memoria de Claude de este proyecto o tómalas como con
 
 ## Estado al 2026-11-15
 - ESP-NOW activado (`USAR_ESPNOW = true`): el rover acepta USB y ESP-NOW a la vez.
-- MACs: rover `EC:64:C9:85:8F:B0`, maestro `68:25:DD:32:08:78`. Ambos flasheados con su firmware.
+- MACs: rover `68:25:DD:32:08:78` (antes maestro). Maestro `1C:C3:AB:B4:E4:8C` (placa nueva).
 - Todo sketch con ESP-NOW imprime su MAC al arrancar con `esp_read_mac` (en core 3.x `WiFi.macAddress()` da 00:00 al inicio).
 - El maestro tenía brownout: se cambió el cable USB y se bajó TX a 11 dBm (`maestro.ino`). Si falta alcance, subir a 19.5 dBm.
 - Panel probado por USB directo (llega telemetría). **Pendiente: probar el panel por el maestro** (rover a batería).
